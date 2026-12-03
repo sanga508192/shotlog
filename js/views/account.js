@@ -310,9 +310,17 @@ export function accountView([query], ctx) {
   };
 }
 
-export function thaiError(err) {
+// ต่อไม่ติดเพราะเครื่องไม่มีเน็ต ≠ เซิร์ฟเวอร์ไม่ตอบ: ถ้าเครื่องยังออนไลน์อยู่ อย่าบอกให้ "ตรวจสอบสัญญาณ"
+// (ธ.ค. 2569 โปรเจกต์คลาวด์ถูกพักเพราะไม่มีคนใช้ 7 วัน เน็ตผู้ใช้ปกติแต่ข้อความเดิมชวนให้โทษสัญญาณ)
+// ข้อความ fetch ล้มของแต่ละเบราว์เซอร์: Chrome "Failed to fetch" · Safari "Load failed" · Firefox "NetworkError…"
+const NET_FAIL = /fetch|load failed|network|internet|connection|เครือข่าย/i;
+export function thaiError(err, online = globalThis.navigator?.onLine) {
   const m = String(err?.message || err);
-  if (err instanceof TypeError || /fetch|network/i.test(m)) return 'เชื่อมต่อไม่ได้ ตรวจสอบสัญญาณแล้วลองใหม่';
+  if (err?.timeout || (err instanceof TypeError && NET_FAIL.test(m)) || /failed to fetch|networkerror/i.test(m)) {
+    if (online === false) return 'ไม่มีอินเทอร์เน็ต ต่อเน็ตแล้วลองใหม่ (ข้อมูลในเครื่องยังอยู่ครบ)';
+    if (err?.timeout) return 'เชื่อมต่อช้าเกินไป (สัญญาณอ่อน หรือเซิร์ฟเวอร์ไม่ตอบ) ลองใหม่อีกครั้ง';
+    return 'ติดต่อเซิร์ฟเวอร์คลาวด์ไม่ได้ (เซิร์ฟเวอร์อาจปิดอยู่ชั่วคราว) ข้อมูลในเครื่องยังอยู่ครบ ลองใหม่ภายหลัง';
+  }
   if (/token.*(expired|invalid)|otp_expired|invalid.*otp/i.test(m + (err?.code || ''))) return 'รหัสไม่ถูกต้องหรือหมดอายุ ขอรหัสใหม่';
   if (err?.status === 429 || /rate limit|security purposes/i.test(m)) return 'ขอรหัสถี่เกินไป รอสักครู่แล้วลองใหม่';
   if (err?.status === 504 || /timeout|sending.*(email|magic link)|smtp/i.test(m)) return 'ส่งอีเมลรหัสไม่สำเร็จ ลองใหม่อีกครั้งในอีกสักครู่';

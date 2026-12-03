@@ -1,0 +1,29 @@
+# Supabase แผนฟรีพักโปรเจกต์ที่ไม่มีคนใช้ 7 วัน (ล็อกอิน/ซิงก์ไม่ได้จนกว่าจะกด Resume)
+# งานนี้ส่งคำขออ่านเล็ก ๆ ไปที่ฐานข้อมูลทุก 2 วัน ให้โปรเจกต์ถูกนับว่ายังมีคนใช้ · ไม่มีค่าใช้จ่าย
+# ใช้คีย์สาธารณะ (publishable) ตัวเดียวกับในแอป js/config.js เรียกฟังก์ชันอ่านอย่างเดียว ไม่แตะข้อมูลผู้ใช้
+# ถ้าล้ม GitHub ส่งอีเมลแจ้งเจ้าของ repo = สัญญาณว่าโปรเจกต์ถูกพักหรือเซิร์ฟเวอร์มีปัญหา
+# หมายเหตุ: GitHub ปิดงานตามเวลาเองถ้า repo ไม่มีความเคลื่อนไหว 60 วัน (จะมีอีเมลเตือนก่อน กดเปิดต่อได้)
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '23 2 */2 * *'   # ทุก 2 วัน 09:23 เวลาไทย
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping database (read-only)
+        env:
+          URL: https://erycbfpvfhehhsskxtrf.supabase.co
+          KEY: sb_publishable_aoOQe9Z0N_a6M_hzpOjNCg_yhPdNbyL
+        run: |
+          curl -fsS --retry 3 --retry-delay 30 --retry-all-errors --max-time 30 \
+            -X POST "$URL/rest/v1/rpc/community_pins" \
+            -H "apikey: $KEY" -H "Content-Type: application/json" \
+            -d '{"course":"keepalive"}' -o /dev/null -w "HTTP %{http_code}\n"
