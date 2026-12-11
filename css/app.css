@@ -962,16 +962,42 @@ a.map-card { display: flex; align-items: center; gap: 12px; text-decoration: non
 .qp-btn.holed { border-color: var(--brand); background: var(--brand); color: var(--brand-ink); }
 .qp-btn.pen { border-color: var(--bad-soft); color: var(--bad); font-size: .88rem; }
 .qp-btn small { display: block; font-weight: 600; opacity: .8; font-size: .78rem; }
-.qp-last { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px;
-  padding: 6px 8px; border-radius: 10px; background: var(--warn-soft); }
+/* คำถามของช็อตก่อนหน้า: บรรทัดเดียว ปุ่มไอคอน ไม่ดันปุ่มผลช็อตตกจอ */
+.qp-last { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 6px;
+  padding: 4px 6px 4px 10px; border-radius: 10px; background: var(--warn-soft); min-height: 44px; }
+.qp-last-t { flex: 1 1 60px; min-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qp-ask { display: flex; flex: none; gap: 3px; align-items: center; margin-left: auto; }
+.qp-ask .mini { min-width: 34px; min-height: 36px; justify-content: center; font-size: 1rem; padding: 2px 5px; }
+.qp-ask .qp-x { min-width: 30px; padding: 2px 4px; color: var(--muted); border-color: transparent; background: none; font-size: .9rem; }
+.mini.on { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
+/* แถวไม้แถวเดียว (ไม้ที่น่าจะใช้ + ปุ่มอื่น) */
+.chips.qp-clubs.one-row { flex-wrap: nowrap; }
+.chips.qp-clubs.one-row .chip { flex: 1 1 0; min-width: 0; padding-left: 4px; padding-right: 4px; justify-content: center;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chips.qp-clubs.one-row .qp-more { flex: 0 0 auto; padding-left: 8px; padding-right: 8px; }
+.chips.qp-clubs .qp-more { min-height: 44px; flex: none; }
+.qp-dir-row { display: flex; align-items: center; gap: 8px; }
+.qp-dir-row .lbl { margin: 0; flex: none; }
+.qp-dir-row .qp-dir { flex: 1; }
+.qp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.qp-foot .check { margin-right: auto; }
+.hole-review { display: flex; flex-direction: column; gap: 6px; }
+.hr-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+/* จดทั้งหลุมทีเดียว */
+.hole-all { display: flex; flex-direction: column; gap: 10px; }
+.ha-shots { display: flex; flex-direction: column; gap: 6px; }
+.ha-row { display: flex; align-items: center; gap: 8px; min-height: 40px; border-top: 1px solid var(--line); padding-top: 4px; }
+.ha-n { flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-2); display: grid; place-items: center; font-size: .85rem; }
+.ha-t { flex: 1; min-width: 0; }
+.ha-saved { line-height: 1.5; }
 .qp-foot { margin-top: 2px; }
-.qp-foot .check { margin: 0; }
+.qp-foot .check { margin-top: 0; margin-bottom: 0; }
 .hole-done { display: flex; flex-direction: column; gap: 10px; border: 2px solid var(--good); }
 .lp-gps { margin: 0; font-size: .86rem; font-weight: 700; text-align: center; padding: 5px 12px; border-radius: 999px; background: rgba(0, 0, 0, .55); color: #fff; }
 .lp-gps.good { color: #7ee2a8; }
 .lp-gps.fair { color: #ffe14d; }
 .lp-gps.poor, .lp-gps.bad { color: #ffab7a; }
-.qp-land { flex-basis: 100%; min-height: 40px; justify-content: center; border-color: var(--brand); color: var(--brand); font-weight: 700; }
+.qp-ask .qp-land { min-height: 36px; font-size: .88rem; white-space: nowrap; justify-content: center; border-color: var(--brand); color: var(--brand); font-weight: 700; }
 
 /* โหมดแดดจ้า: พื้นขาว ตัวดำ เส้นเข้ม ตัวใหญ่ขึ้น (ทับธีมมืดของเครื่องด้วย) */
 html:root[data-sun="1"] {

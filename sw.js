@@ -1,6 +1,6 @@
 // เก็บไฟล์แอปทั้งหมดไว้ในเครื่อง เพื่อเปิดใช้ได้เมื่อไม่มีสัญญาณ
 // เปลี่ยน VERSION ทุกครั้งที่แก้ไฟล์ในรายการ เพื่อให้เครื่องผู้ใช้ได้รุ่นใหม่
-const VERSION = 'shotlog-v0.42.0';
+const VERSION = 'shotlog-v0.43.0';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ const ASSETS = [
   './js/recap.js',
   './js/views/gameplan.js',
   './js/views/typescore.js',
+  './js/views/holeall.js',
   './js/views/recap.js',
   './js/cloud.js',
   './js/config.js',

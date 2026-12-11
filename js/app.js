@@ -19,6 +19,7 @@ import { launchView } from './views/launch.js';
 import { simGameView } from './views/simgame.js';
 import { gamePlanView } from './views/gameplan.js';
 import { typeScoreView } from './views/typescore.js';
+import { holeAllView } from './views/holeall.js';
 import { recapView } from './views/recap.js';
 import { progressView } from './views/progress.js';
 import { whatsNewView } from './views/whatsnew.js';
@@ -35,6 +36,7 @@ const routes = [
   [/^#\/courses$/, coursesView],
   [/^#\/new\/([^/?]+)$/, newRoundView],
   [/^#\/round\/([^/]+)\/hole\/(\d+)$/, holeView],
+  [/^#\/round\/([^/]+)\/hole\/(\d+)\/all$/, holeAllView],
   [/^#\/round\/([^/]+)\/card$/, scorecardView],
   [/^#\/round\/([^/]+)\/setup$/, setupView],
   [/^#\/round\/([^/]+)\/games$/, gamesView],

@@ -128,6 +128,7 @@ export function shotForm(bag, phrases, gpsOn = false, land = null) {
 }
 
 // ---------- จดเร็ว: ไม้ (แนะนำไว้ให้) → ทิศ (ถ้าไม่ตรง) → แตะว่าลูกไปจบที่ไหน = บันทึกทันที ----------
+// ทั้งหมดอยู่ในจอเดียว (มือถือ 375×812): แถวไม้แถวเดียว คำถามของช็อตก่อนหน้าบรรทัดเดียว
 // เรียงผลที่เกิดบ่อยของช็อตแต่ละแบบไว้ก่อน
 const QUICK_ORDER = {
   tee: ['fairway', 'rough', 'trees', 'bunker', 'green', 'fringe', 'water', 'ob', 'lost', 'unplayable', 'holed'],
@@ -139,37 +140,94 @@ const QUICK_DIRS = [{ v: 'left', th: '← ซ้าย' }, { v: 'on_line', th: '
 const MISS_ENDS = new Set(['rough', 'trees', 'bunker', 'water', 'ob', 'lost', 'unplayable']);
 const kindOf = (t) => (t === 'putt' ? 'putt' : t === 'tee' || t === 'recovery' ? 'tee' : t === 'approach' ? 'approach' : 'short');
 
-export function quickPad(bag, shots, gpsOn = false) {
-  const putt = d.F.shot_type === 'putt';
-  const opts = QUICK_ORDER[kindOf(d.F.shot_type)].map((v) => OUTCOMES.find((o) => o.v === v)).filter(Boolean);
-  const last = shots.at(-1);
-  const lastClub = last ? st.club(last.club_id)?.label : null;
-  // ถามต่อเรื่องช็อตที่เพิ่งตี (ไม่บังคับ ไม่ถามพัต): พลาดแต่ยังไม่บอกทิศ → ซ้ายหรือขวา · ยังไม่ประเมิน → ดีไหม
+// ปุ่มผลช็อตตามประเภท · ทีออฟพาร์ 3 เป้าคือกรีน จึงเรียง "บนกรีน" ขึ้นก่อน (ไม่ใช่แฟร์เวย์)
+// ช็อตที่ 2 ของพาร์ 5 ส่วนใหญ่วางตัว จึงเรียง "แฟร์เวย์" ขึ้นก่อน
+export function outcomeOptions(type, par = null, seq = null) {
+  const kind = type === 'tee' && par === 3 ? 'approach' : type === 'approach' && par >= 5 && seq === 2 ? 'tee' : kindOf(type);
+  return QUICK_ORDER[kind].map((v) => OUTCOMES.find((o) => o.v === v)).filter(Boolean);
+}
+export const outcomeButtons = (opts, act = 'qout') => `<div class="qp-out">${opts.map((o) => `<button type="button" class="qp-btn${PENALTY_ENDS[o.v] ? ' pen' : ''}${o.v === 'holed' ? ' holed' : ''}${o.v === 'fairway' || o.v === 'green' ? ' good' : ''}" data-act="${act}" data-v="${o.v}">${esc(o.th)}${PENALTY_ENDS[o.v] ? ' <small>+1</small>' : ''}</button>`).join('')}</div>`;
+
+// แถวไม้แถวเดียว: ไม้ที่เลือก/แนะนำกับไม้ข้าง ๆ (เผื่อพลาดไปเบอร์เดียว) + ไม้ที่ใช้บ่อยกับช็อตแบบนี้ แล้วปุ่ม "อื่น"
+// ยังไม่รู้ว่าน่าจะใช้ไม้ไหน (ไม่มีแนะนำและไม่มีประวัติ) หรือกระเป๋ามีไม้น้อย = แสดงทุกไม้
+// ลำดับที่เลือก: ไม้ที่เลือก → ไม้ข้าง ๆ หนึ่งเบอร์ → ไม้ที่ใช้บ่อยสุด 2 อัน → ไม้ข้าง ๆ สองเบอร์ → ไม้ที่ใช้บ่อยอื่น ๆ
+export const CLUB_ROW = 5;
+export function clubChoices(bag, selId, usage = new Map(), all = false) {
+  if (all || bag.length <= CLUB_ROW + 1) return { list: bag, more: 0 };
+  const idx = new Map(bag.map((c, i) => [c.id, i]));
+  const pick = [];
+  const add = (id) => { if (id != null && idx.has(id) && !pick.includes(id) && pick.length < CLUB_ROW) pick.push(id); };
+  const used = [...usage].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  const i = idx.get(selId);
+  if (i != null) [i, i - 1, i + 1].forEach((j) => add(bag[j]?.id));
+  used.slice(0, 2).forEach(add);
+  if (i != null) [i - 2, i + 2].forEach((j) => add(bag[j]?.id));
+  used.forEach(add);
+  if (pick.length < 3) return { list: bag, more: 0 };
+  return { list: bag.filter((c) => pick.includes(c.id)), more: bag.length - pick.length };
+}
+export function clubRowHtml(bag, selId, usage, { all = false, act = 'set', moreAct = 'allClubs' } = {}) {
+  const { list, more } = clubChoices(bag, selId, usage, all);
+  const btn = (c) => `<button type="button" class="chip${c.id === selId ? ' on' : ''}" data-act="${act}" data-field="club_id" data-v="${esc(c.id)}" aria-pressed="${c.id === selId}">${esc(c.label)}</button>`;
+  const tail = more ? `<button type="button" class="chip ghost qp-more" data-act="${moreAct}" aria-label="แสดงไม้อื่นอีก ${more} อัน">อื่น ▾</button>`
+    : all && bag.length > CLUB_ROW + 1 ? `<button type="button" class="chip ghost qp-more" data-act="${moreAct}" aria-label="ย่อแถวไม้">ย่อ ▴</button>` : '';
+  return `<div class="chips clubs qp-clubs${more ? ' one-row' : ''}">${list.map(btn).join('')}${tail}</div>`;
+}
+
+// คำถามของช็อตที่เพิ่งตี บรรทัดเดียว (ไม่บังคับ ไม่ถามพัต): พลาดแต่ยังไม่บอกทิศ → ซ้าย/ขวา · ยังไม่ประเมิน → ดีไหม
+// เดินไปถึงลูกแล้วปักจุดด้วย GPS · โหมด "ตอนจบหลุม"/"ไม่ถาม" เหลือแค่ปุ่มปักจุดเมื่อเปิด GPS ไว้
+function askLine(last, { mode = 'each', gpsOn = false } = {}) {
   const live = last && last.counted !== false && last.shot_type !== 'putt';
-  const askDir = live && last.direction == null && MISS_ENDS.has(last.end_lie);
-  const askGood = live && last.assessment == null;
-  // เดินไปถึงลูกแล้วปักจุดด้วย GPS (ไม่บังคับ) · ลูกที่ลงหลุมไม่ต้อง
-  const askLand = live && !landOf(last) && last.end_lie !== 'holed';
-  const ask = askDir || askGood || askLand ? `<div class="qp-last">
-      <span class="small">ช็อต ${last.sequence}${lastClub ? ` ${esc(lastClub)}` : ''} → ${esc(label(LIES, last.end_lie) || 'ไม่ระบุ')}</span>
-      ${askLand ? `<button type="button" class="mini qp-land" data-act="qland" data-id="${last.id}">📍 ถึงลูกแล้ว · ปักจุดที่ยืน</button>` : ''}
-      ${askDir ? `<span class="row gap">${[['left', '← ซ้าย'], ['right', 'ขวา →']].map(([v, th]) => `<button type="button" class="mini" data-act="qdir" data-id="${last.id}" data-v="${v}">${th}</button>`).join('')}</span>` : ''}
-      ${askGood ? `<span class="row gap"><button type="button" class="mini" data-act="qassess" data-id="${last.id}" data-v="good">👍 ดี</button><button type="button" class="mini" data-act="qassess" data-id="${last.id}" data-v="needs_work">👎 ต้องปรับ</button></span>` : ''}
-    </div>` : '';
+  if (!live) return '';
+  const each = mode === 'each';
+  const askDir = each && last.direction == null && MISS_ENDS.has(last.end_lie);
+  const askGood = each && last.assessment == null;
+  const askLand = (each || gpsOn) && !landOf(last) && last.end_lie !== 'holed';
+  if (!askDir && !askGood && !askLand) return '';
+  const lastClub = st.club(last.club_id)?.label;
+  const b = (act, v, th, aria) => `<button type="button" class="mini" data-act="${act}" data-id="${last.id}"${v ? ` data-v="${v}"` : ''} aria-label="${aria}">${th}</button>`;
+  return `<div class="qp-last">
+      <span class="qp-last-t small">${askDir && askGood ? '' : 'ช็อต '}${last.sequence}${lastClub ? ` ${esc(lastClub)}` : ''} → ${esc(label(LIES, last.end_lie) || 'ไม่ระบุ')}</span>
+      <span class="qp-ask">
+        ${askDir ? `${b('qdir', 'left', '←', 'ไปซ้าย')}${b('qdir', 'right', '→', 'ไปขวา')}` : ''}
+        ${askGood ? `${b('qassess', 'good', '👍', 'ช็อตนี้ดี')}${b('qassess', 'needs_work', '👎', 'ช็อตนี้ต้องปรับ')}` : ''}
+        ${askLand ? `<button type="button" class="mini qp-land" data-act="qland" data-id="${last.id}" aria-label="ถึงลูกแล้ว ปักจุดที่ยืน">📍${askDir && askGood ? '' : ' ถึงลูก'}</button>` : ''}
+        ${each && (askDir || askGood) ? '<button type="button" class="mini ghost qp-x" data-act="askLater" aria-label="ไม่ต้องถามทุกช็อต ถามรวมตอนจบหลุมแทน">✕</button>' : ''}
+      </span>
+    </div>`;
+}
+
+// ทบทวนตอนจบหลุม (โหมดถาม "ตอนจบหลุม"): ช็อตที่ยังไม่ประเมิน / พลาดแต่ยังไม่บอกทิศ แตะได้ทีละช็อต
+export function holeReviewHtml(shots) {
+  const rows = shots.filter((s) => s.counted !== false && s.shot_type !== 'putt'
+    && (s.assessment == null || (s.direction == null && MISS_ENDS.has(s.end_lie))));
+  if (!rows.length) return '';
+  const b = (s, act, v, th, on = false) => `<button type="button" class="mini${on ? ' on' : ''}" data-act="${act}" data-id="${s.id}" data-v="${v}">${th}</button>`;
+  return `<div class="hole-review">
+      <div class="lbl">ทบทวนหลุมนี้ <span class="muted small">ไม่บังคับ · ใช้วิเคราะห์จุดที่ต้องปรับ</span></div>
+      ${rows.map((s) => `<div class="hr-row"><span class="small">${s.sequence}. ${esc(st.club(s.club_id)?.label ?? '')} → ${esc(label(LIES, s.end_lie) || 'ไม่ระบุ')}</span>
+        <span class="qp-ask">${s.direction == null && MISS_ENDS.has(s.end_lie) ? `${b(s, 'qdir', 'left', '←')}${b(s, 'qdir', 'right', '→')}` : ''}
+          ${s.assessment == null ? `${b(s, 'qassess', 'good', '👍')}${b(s, 'qassess', 'needs_work', '👎')}` : ''}</span></div>`).join('')}
+    </div>`;
+}
+
+export function quickPad(bag, shots, { gpsOn = false, par = null, usage = new Map(), mode = 'each', allLink = null } = {}) {
+  const putt = d.F.shot_type === 'putt';
   const clubName = st.club(d.F.club_id)?.label;
   return `<section class="card entry quick" id="entry">
-    ${ask}
+    ${askLine(shots.at(-1), { mode, gpsOn })}
     <div class="row between qp-head"><h3>ช็อตที่ ${d.F.sequence}</h3>
       <select class="input qp-type" data-change="qtype" aria-label="ประเภทช็อต">${SHOT_TYPES.map((t) => `<option value="${t.v}"${t.v === d.F.shot_type ? ' selected' : ''}>${esc(t.th)}</option>`).join('')}</select></div>
     ${d.hint && clubName ? `<p class="small muted qp-hint">แนะนำ ${esc(clubName)} · ${esc(d.hint)}</p>` : ''}
-    ${chips('set', 'club_id', bag.map((c) => ({ v: c.id, th: c.label })), d.F.club_id, { cls: 'clubs qp-clubs' })}
-    ${putt ? '' : `<div class="lbl">ทิศ <span class="muted small">(ถ้าไม่ตรง)</span></div>${chips('set', 'direction', QUICK_DIRS, d.F.direction, { cls: 'qp-dir' })}`}
+    ${clubRowHtml(bag, d.F.club_id, usage, { all: d.allClubs })}
+    ${putt ? '' : `<div class="qp-dir-row"><span class="lbl">ทิศ</span>${chips('set', 'direction', QUICK_DIRS, d.F.direction, { cls: 'qp-dir' })}</div>`}
     <div class="lbl">ลูกไปจบที่ไหน <span class="muted small">แตะแล้วบันทึกเลย</span></div>
-    <div class="qp-out">${opts.map((o) => `<button type="button" class="qp-btn${PENALTY_ENDS[o.v] ? ' pen' : ''}${o.v === 'holed' ? ' holed' : ''}${o.v === 'fairway' || o.v === 'green' ? ' good' : ''}" data-act="qout" data-v="${o.v}">${esc(o.th)}${PENALTY_ENDS[o.v] ? ' <small>+1</small>' : ''}</button>`).join('')}</div>
-    <div class="row between qp-foot">
+    ${outcomeButtons(outcomeOptions(d.F.shot_type, par, d.F.sequence))}
+    <div class="qp-foot">
       <label class="check small"><input type="checkbox" data-change="gpsShots" ${gpsOn ? 'checked' : ''}> 📍 GPS <span class="muted" id="gps-state"></span></label>
-      <span class="row gap">${shots.length ? '' : '<button type="button" class="linklike" data-act="scoreForm">⚡ ใส่แค่สกอร์</button>'}
-        <button type="button" class="linklike" data-act="fullForm">จดแบบละเอียด ›</button></span>
+      ${allLink ? `<a class="linklike" href="${allLink}">📝 จดทั้งหลุมทีเดียว</a>` : ''}
+      ${shots.length ? '' : '<button type="button" class="linklike" data-act="scoreForm">⚡ ใส่แค่สกอร์</button>'}
+      <button type="button" class="linklike" data-act="fullForm">จดแบบละเอียด ›</button>
     </div>
   </section>`;
 }
@@ -196,10 +254,11 @@ export function scorePadHtml(hole, cur, { total = null, canShots = false, group 
   </section>`;
 }
 
-export function holeDoneHtml(num, sc, next, ext = null) {
+export function holeDoneHtml(num, sc, next, ext = null, review = '') {
   const toPar = sc.par != null && sc.toPar != null ? ` (${sc.toPar === 0 ? 'พาร์' : `${sc.toPar > 0 ? '+' : ''}${sc.toPar}`})` : '';
   return `<section class="card hole-done">
     <b>⛳ หลุม ${num} จบแล้ว · สกอร์ ${sc.total}${toPar}</b>
+    ${review}
     <a class="btn primary big block" href="${next.href}">${esc(next.th)} ›</a>
     ${ext ? `<button type="button" class="btn block extend-btn" data-act="extend"><b>🔁 ${esc(ext.th)}</b><small>${esc(ext.sub)}</small></button>` : ''}
     <p class="note">จดผิด แตะช็อตด้านล่างเพื่อแก้ · จดเพิ่ม กด “เปิดหลุมนี้อีกครั้ง” ท้ายหน้า</p>

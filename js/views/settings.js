@@ -11,6 +11,7 @@ import * as sync from '../sync.js';
 import { stopSharing } from '../community.js';
 import { wakeSupported, applySun } from '../display.js';
 import { aionConfig } from './aion.js';
+import { FOLLOWUPS, followup } from './shotdraft.js';
 
 const stamp = () => st.todayLocal();
 
@@ -102,6 +103,8 @@ export function settingsView(_p, ctx) {
 
       ${group('round', '⛳', 'ระหว่างออกรอบ', `หน่วย${st.setting('distance_unit', 'm') === 'yd' ? 'หลา' : 'เมตร'} · จอไม่ดับ ${st.setting('keep_awake', true) === false ? 'ปิด' : 'เปิด'}${st.setting('sun_mode', false) === true ? ' · แดดจ้า' : ''}`, `
         <div class="field"><div class="lbl">หน่วยระยะเริ่มต้น</div>${chips('unit', 'unit', UNITS, st.setting('distance_unit', 'm'))}</div>
+        <div class="field"><div class="lbl">ถามต่อหลังตี (ดีไหม · ซ้าย/ขวา) ตอนจดรายช็อต</div>${chips('followup', 'followup', FOLLOWUPS, followup())}
+          <p class="note">"ตอนจบหลุม" = จดช็อตรวดเดียว แล้วทบทวนทีเดียวตอนหลุมจบ · ปุ่มปักจุดด้วย GPS ยังขึ้นถ้าเปิด GPS ไว้</p></div>
         ${toggle('keepAwake', st.setting('keep_awake', true) !== false, 'จอไม่ดับเองตอนอยู่หน้าหลุมและแผนที่หลุม', wakeSupported() ? 'กินแบตเพิ่มเล็กน้อย ออกจากหน้าหลุมแล้วจอดับตามปกติ' : 'เบราว์เซอร์นี้ยังไม่รองรับ (iPhone ต้อง iOS 16.4 ขึ้นไป)')}
         ${toggle('sunMode', st.setting('sun_mode', false) === true, 'โหมดแดดจ้า', 'พื้นขาว ตัวดำ ตัวใหญ่ อ่านกลางแดดง่าย · สลับได้ที่ปุ่ม ☀️ ในหน้าหลุม')}
         ${toggle('autoHole', st.setting('map_auto_hole', true) !== false, 'เปลี่ยนหลุมให้เองในแผนที่', 'เมื่อเดินถึงแท่นทีหลุมถัดไป (ใช้ GPS และหมุดแท่นที)')}
@@ -243,6 +246,7 @@ export function settingsView(_p, ctx) {
         ctx.rerender();
       },
       unit: async (el) => { await st.setSetting('distance_unit', el.dataset.v); ctx.rerender(); },
+      followup: async (el) => { await st.setSetting('shot_followup', el.dataset.v); ctx.rerender(); },
       sharePins: async (el) => {
         if (el.checked && !cloud.session()) {
           el.checked = false;

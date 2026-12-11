@@ -12,8 +12,8 @@ import { clubRows } from './map.js';
 import { shotPath, landOf } from '../shotgeo.js';
 import { openLandPicker, landInfo, landText, sideTh } from './landpick.js';
 import { teePlanFor, teePlanHtml, planClubId, srcOf, SRC_TH } from './holeplan.js';
-import { d, blankShot, resetDraft, reliefOf, rehitAfter, usualClub } from './shotdraft.js';
-import { shotCard, shotForm, penaltySection, puttCard, quickPad, holeDoneHtml, scorePadHtml, LAND_REASONS } from './shotform.js';
+import { d, blankShot, resetDraft, reliefOf, rehitAfter, usualClub, guessClub, clubUsage, followup } from './shotdraft.js';
+import { shotCard, shotForm, penaltySection, puttCard, quickPad, holeDoneHtml, holeReviewHtml, scorePadHtml, LAND_REASONS } from './shotform.js';
 import { keepAwake, sunOn, toggleSun } from '../display.js';
 
 export { scorecardView } from './scorecard.js';
@@ -114,6 +114,14 @@ export function holeView([roundId, numStr], ctx) {
     const id = c?.club_id ?? c?.clubId ?? null;
     return id && bag.some((x) => x.id === id) ? { club: id, type: d.F.sequence === 1 ? 'tee' : 'approach', why: `ระยะถึงกรีน ${fmtD(dist)}${fromSrc(c)}` } : null;
   }
+  // ไม่มีระยะจาก GPS: เดาจากประวัติของคุณ (หลุมนี้ครั้งก่อน / ช็อตลำดับเดียวกันของพาร์เดียวกัน / ประเภทช็อต)
+  // ตีใหม่จากจุดเดิม (OB/ลงน้ำแล้วตีใหม่) ใช้ไม้เดิม
+  function historySuggestion() {
+    const prev = shots.filter((s) => s.sequence < d.F.sequence).at(-1) ?? null;
+    if (prev && rehitAfter(hole.id, prev) && d.F.club_id) return { club: d.F.club_id, type: d.draftType, why: 'ตีใหม่จากจุดเดิม ใช้ไม้เดิม' };
+    const g = guessClub(round, hole, d.F.sequence, d.draftType);
+    return g?.club && bag.some((c) => c.id === g.club) ? { club: g.club, type: d.draftType, why: g.why } : null;
+  }
   const pristine = () => !d.clubTouched && !d.typeTouched && d.F.end_lie == null && d.F.assessment == null && !d.F.note;
   const freshPos = () => { const p = lastPosition(20000); return p && p.accuracy <= GPS_MAX_ACC ? p : null; };
   // แนะนำใหม่เมื่อยังไม่เคยแนะนำร่างนี้ หรือเดินไปแล้วเกิน 15 ม. (บันทึกช็อตที่แท่นทีแล้วเดินไปที่ลูก)
@@ -121,8 +129,9 @@ export function holeView([roundId, numStr], ctx) {
   if (logShots && d.mode === 'new' && pristine()) {
     const pos = gpsOn ? freshPos() : null;
     const needsPos = d.F.sequence !== 1;
-    if ((d.suggestedFor !== d.F.id && (!needsPos || pos)) || (d.suggestedFor === d.F.id && needsPos && moved(pos))) {
-      const s = clubSuggestion(pos);
+    // ยังไม่มีตำแหน่ง: เดาจากประวัติไปก่อน · ได้ตำแหน่ง GPS แล้ว (หรือเดินไปที่ลูก) ค่อยแนะนำตามระยะจริงทับ
+    if (d.suggestedFor !== d.F.id || (needsPos && moved(pos))) {
+      const s = (needsPos && !pos ? null : clubSuggestion(pos)) ?? historySuggestion();
       d.F.club_id = s?.club ?? (d.F.shot_type === 'putt' ? d.F.club_id : null);   // ไม่มีคำแนะนำ: พัตยังใช้พัตเตอร์เดิม
       d.F.shot_type = s?.type ?? d.draftType;
       d.hint = s?.club ? s.why : '';
@@ -158,8 +167,10 @@ export function holeView([roundId, numStr], ctx) {
   if (pad) {
     entryHtml = padHtml;
   } else if (quick) {
-    entryHtml = hole.status === 'done' ? holeDoneHtml(num, sc, next, nextN ? null : extendInfo(round))
-      : `${onGreen ? puttCard(unit) : ''}${quickPad(bag, shots, gpsOn)}`;
+    entryHtml = hole.status === 'done' ? holeDoneHtml(num, sc, next, nextN ? null : extendInfo(round), followup() === 'end' ? holeReviewHtml(shots) : '')
+      : `${onGreen ? puttCard(unit) : ''}${quickPad(bag, shots, {
+        gpsOn, par: hole.par ?? null, usage: clubUsage(d.F.shot_type), mode: followup(), allLink: `#/round/${roundId}/hole/${num}/all`,
+      })}`;
   } else if (logShots) {
     entryHtml = `${hole.status === 'playing' && shots.length && d.mode === 'new' && !shots.some((s) => s.holed) ? puttCard(unit) : ''}${shotForm(bag, phrases, gpsOn, landBtn)}`;
   }
@@ -364,7 +375,7 @@ export function holeView([roundId, numStr], ctx) {
         const { field, v } = el.dataset;
         // ไม้: แตะไม้ที่เลือกอยู่ (เช่น ไม้ที่แนะนำ) = ยืนยัน ไม่ใช่ยกเลิก · ช่องอื่นแตะซ้ำเพื่อยกเลิก
         d.F[field] = field === 'distance_unit' || field === 'club_id' ? v : (d.F[field] === v ? null : v);
-        if (field === 'club_id') { d.hint = ''; d.clubTouched = true; }
+        if (field === 'club_id') { d.hint = ''; d.clubTouched = true; d.allClubs = false; }   // เลือกแล้วย่อแถวไม้กลับ
         if (field === 'club_id' && !d.typeTouched) {
           const prev = shots.filter((s) => s.sequence < d.F.sequence && s.id !== d.F.id).at(-1) ?? null;
           d.F.shot_type = suggestShotType({ seq: d.F.sequence, prev, clubCategory: st.club(d.F.club_id)?.category, rehit: rehitAfter(hole.id, prev) });
@@ -426,7 +437,9 @@ export function holeView([roundId, numStr], ctx) {
             ctx.go(`#/round/${roundId}/hole/${num}`);
           };
           toast(`หลุม ${num} จบ · ${n} พัต · สกอร์ ${total}`, { label: 'เลิกทำ', run: undo });
-          if (nextN) ctx.go(`#/round/${roundId}/hole/${nextN}`);
+          // ถามรวมตอนจบหลุม: อยู่หน้านี้ให้ทบทวนก่อน (การ์ดจบหลุมมีปุ่มไปหลุมถัดไป)
+          if (followup() === 'end' && holeReviewHtml(st.shotsOf(hole.id))) ctx.go(`#/round/${roundId}/hole/${num}`);
+          else if (nextN) ctx.go(`#/round/${roundId}/hole/${nextN}`);
           else ctx.go(`#/round/${roundId}/card`);
         } finally {
           d.saving = false;
@@ -565,6 +578,13 @@ export function holeView([roundId, numStr], ctx) {
         ctx.go(`#/round/${roundId}/hole/${r.first}`);
       },
       fullForm: async () => { await st.setSetting('shot_form', 'full'); refresh(); },
+      allClubs: () => { d.allClubs = !d.allClubs; refresh(); },
+      // ✕ ในบรรทัดคำถาม: ไม่ถามทุกช็อต ไปถามรวมตอนจบหลุมแทน
+      askLater: async () => {
+        await st.setSetting('shot_followup', 'end');
+        refresh();
+        toast('จะถามรวมตอนจบหลุมแทน · เปลี่ยนได้ที่ ตั้งค่า › ระหว่างออกรอบ', { label: 'เลิกทำ', run: async () => { await st.setSetting('shot_followup', 'each'); refresh(); } });
+      },
       quickForm: async () => { await st.setSetting('shot_form', 'quick'); refresh(); },
       remove: async (el) => {
         const s = st.S.shots.get(el.dataset.id);
