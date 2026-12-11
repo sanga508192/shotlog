@@ -2,7 +2,7 @@
 import * as st from '../state.js';
 import { esc, header, toast } from '../ui.js';
 import { LAYOUTS, renderScorecard, shareBlob, saveBlob } from '../share.js';
-import { scorecardData, myName, renameMe, NAME_MAX, gridOf, openList, finishHoles } from './group.js';
+import { scorecardData, myName, renameMe, NAME_MAX, gridOf, openList, finishHoles, unplayedInfo, playedOnly, setPlayedOnly, playedToggleHtml } from './group.js';
 import { playersOf, ME, fmtRanges } from '../group.js';
 import { openCropper } from './cropper.js';
 import { liveCardHtml, liveActions } from './live.js';
@@ -45,8 +45,16 @@ export function shareView([roundId], ctx) {
   if (!LAYOUTS.some((o) => o.v === layout)) layout = 'landscape';
   const ph = photos.get(roundId) ?? null;
   const players = playersOf(round, myName());
-  // ก่อนแชร์: สกอร์ที่ยังไม่นับในยอดรวม (หลุมที่จดไว้แต่ยังไม่กดจบ / หลุมที่ไม่มีสกอร์หลังจบรอบ)
-  const open = openList(round, gridOf(round));
+  const showIds = () => {
+    const s = shown.get(roundId);
+    const ids = s ? players.filter((p) => s.includes(p.id)).map((p) => p.id) : [];
+    return ids.length ? ids : players.map((p) => p.id);
+  };
+  // หลุมที่ยังไม่มีใคร (ในรูป) จดสกอร์: เลือกซ่อนได้ (จำค่าไว้)
+  const unplayed = unplayedInfo(gridOf(round), showIds());
+  const dataNow = () => scorecardData(round, { show: showIds(), playedOnly: !!unplayed && playedOnly() });
+  // ก่อนแชร์: สกอร์ที่ยังไม่นับในยอดรวมของคนในรูป (หลุมที่จดไว้แต่ยังไม่กดจบ / หลุมที่ไม่มีสกอร์หลังจบรอบ)
+  const open = openList(round, dataNow().grid);
   const myPending = open.find((x) => x.p.id === ME)?.pending ?? [];
   const openHtml = open.length ? `<div class="card warn share-open">
       <b>⚠️ สกอร์รวมในรูปยังไม่ครบ</b>
@@ -59,11 +67,6 @@ export function shareView([roundId], ctx) {
       <a class="btn block" href="#/round/${roundId}/card">${myPending.length ? 'แก้ที่สกอร์การ์ด (เช่น ลืมจดพัต)' : 'ไปกรอกที่สกอร์การ์ด'} ›</a>
     </div>` : '';
   const hasMe = players.some((p) => p.id === ME);
-  const showIds = () => {
-    const s = shown.get(roundId);
-    const ids = s ? players.filter((p) => s.includes(p.id)).map((p) => p.id) : [];
-    return ids.length ? ids : players.map((p) => p.id);
-  };
   const onlyMe = () => { const ids = showIds(); return ids.length === 1 && ids[0] === ME; };
   const allShown = () => showIds().length === players.length;
   let img = null;          // { blob, url }
@@ -99,7 +102,7 @@ export function shareView([roundId], ctx) {
     lastRect = null;
     try {
       const p = photos.get(roundId);
-      const out = await renderScorecard(scorecardData(round, { show: showIds() }), layout, { photo: p?.img ?? null, crop: p ? cropFor(p) : {} });
+      const out = await renderScorecard(dataNow(), layout, { photo: p?.img ?? null, crop: p ? cropFor(p) : {} });
       if (!alive || my !== seq) return;
       if (img) URL.revokeObjectURL(img.url);
       img = { blob: out.blob, url: URL.createObjectURL(out.blob) };
@@ -144,6 +147,7 @@ export function shareView([roundId], ctx) {
       </div>
       ${openHtml}
       ${whoHtml}
+      ${playedToggleHtml(unplayed, { title: 'หลุมในรูป' })}
       ${nameHtml}
       ${ph ? `<div class="card photo-pick">
           <img class="photo-thumb" src="${ph.url}" alt="รูปก๊วนที่เลือก">
@@ -200,6 +204,7 @@ export function shareView([roundId], ctx) {
         toast(`จบหลุม ${fmtRanges(nums)} ด้วยสกอร์ที่จดไว้แล้ว · สร้างรูปใหม่ให้แล้ว`);
         ctx.rerender();
       },
+      playedOnly: async (el) => { await setPlayedOnly(el.dataset.v === '1'); ctx.rerender(); },
       whoAll: () => { shown.delete(roundId); ctx.rerender(); },
       whoMe: () => { shown.set(roundId, [ME]); ctx.rerender(); },
       whoToggle: (el) => {

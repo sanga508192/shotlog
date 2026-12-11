@@ -2,7 +2,10 @@
 import * as st from '../state.js';
 import { esc, header, toast, fmtDate } from '../ui.js';
 import { roundScore, holeScore } from '../logic.js';
-import { groupTableHtml, countsTableHtml, gridOf, shotLogging, myName, renameMe, NAME_MAX, extendInfo, extendRound, openList, finishHoles } from './group.js';
+import {
+  groupTableHtml, countsTableHtml, gridOf, shotLogging, myName, renameMe, NAME_MAX, extendInfo, extendRound, openList, finishHoles,
+  trimGrid, unplayedInfo, playedOnly, setPlayedOnly, playedToggleHtml,
+} from './group.js';
 import { playersOf, fmtRanges, ME, fmtOver } from '../group.js';
 import { deleteRound } from './main.js';
 import { liveCardHtml, liveActions } from './live.js';
@@ -14,7 +17,10 @@ export function scorecardView([roundId], ctx) {
   const total = roundScore(holes, st.shotsOf, st.penaltiesOf);
   const incomplete = holes.filter((h) => h.status !== 'done').length;
   const logShots = shotLogging(round);
-  const grid = gridOf(round);
+  // จบรอบแล้ว: เลือกซ่อนหลุมที่ไม่มีใครจดสกอร์ได้ (เช่น จอง 18 หลุมแต่ตีได้ 9) · ระหว่างเล่นแสดงครบทุกหลุม
+  const fullGrid = gridOf(round);
+  const unplayed = round.status !== 'playing' ? unplayedInfo(fullGrid) : null;
+  const grid = unplayed && playedOnly() ? trimGrid(round, fullGrid) : fullGrid;
   const games = Array.isArray(round.games) ? round.games : [];
   const myFlags = logShots ? holes.map((h) => {
     const shots = st.shotsOf(h.id);
@@ -73,6 +79,7 @@ export function scorecardView([roundId], ctx) {
         <p class="note">ใช้ในรูปที่แชร์และรอบต่อ ๆ ไป รอบเก่าที่ใช้ “ฉัน” เปลี่ยนตามด้วย · แก้ภายหลังได้ที่ ตั้งค่า</p>
       </form>` : ''}
       ${ext ? `<button type="button" class="btn block extend-btn" data-act="extend"><b>🔁 ${esc(ext.th)}</b><small>${esc(ext.sub)}</small></button>` : ''}
+      ${playedToggleHtml(unplayed)}
       ${groupTableHtml(round, grid)}
       <p class="note">แตะแถวเพื่อไปหลุมนั้น${noPar ? ` · ยังไม่มีพาร์ ${noPar} หลุม (<a href="#/round/${roundId}/pars">กรอกพาร์/HC</a>)` : ''}</p>
       <details class="card counts-wrap"><summary>นับเบอร์ดี้ พาร์ โบกี้ …</summary>${countsTableHtml(grid)}</details>
@@ -94,6 +101,7 @@ export function scorecardView([roundId], ctx) {
     actions: {
       ...liveActions(ctx, roundId),
       goHole: (el) => ctx.go(`#/round/${roundId}/hole/${el.dataset.n}`),
+      playedOnly: async (el) => { await setPlayedOnly(el.dataset.v === '1'); ctx.rerender(); },
       extend: async (el) => {
         if (el.disabled) return;
         el.disabled = true;

@@ -3,6 +3,7 @@ import * as st from '../state.js';
 import { esc, header, chips, toast } from '../ui.js';
 import {
   ME, MAX_PLAYERS, SCORE_KINDS, GAME_TYPES, playersOf, scoreGrid, computeGame, pointsSummary, fmtOver, halfLabels, prorate, openHoles,
+  playedHoleNums, fmtRanges,
 } from '../group.js';
 import { holeFacts } from '../coach.js';
 import { courseHoleNo, loopHoleNo } from '../holemap.js';
@@ -12,6 +13,37 @@ export const shotLogging = (round) => round.shot_logging !== false;
 export const isGroupRound = (round) => playersOf(round).length > 1 || !shotLogging(round);
 export const gridOf = (round) => scoreGrid(round, st.holesOf(round.id), st.shotsOf, st.penaltiesOf, myName());
 export const NAME_MAX = 30;
+
+// ---------- เฉพาะหลุมที่จด ----------
+// ซ่อนหลุมที่ไม่มีใคร (ในรายชื่อ ids) จดสกอร์เลย ใช้ตอนแสดงผลเท่านั้น ข้อมูลหลุมยังอยู่ครบ กลับไปกรอกทีหลังได้
+// ไม่มีหลุมที่จดเลย หรือจดครบทุกหลุม = คืนตารางเดิม
+export function trimGrid(round, grid, ids = grid.players.map((p) => p.id)) {
+  const keep = new Set(playedHoleNums(grid, ids));
+  if (!keep.size || keep.size === grid.rows.length) return grid;
+  return scoreGrid(round, st.holesOf(round.id).filter((h) => keep.has(h.number)), st.shotsOf, st.penaltiesOf, myName());
+}
+// หลุมที่จะซ่อน: { played, all, hidden: [เลขหลุม], text: "10–18" } · ไม่มีอะไรให้ซ่อน = null
+export function unplayedInfo(grid, ids = grid.players.map((p) => p.id)) {
+  const played = new Set(playedHoleNums(grid, ids));
+  if (!played.size || played.size === grid.rows.length) return null;
+  const hidden = grid.rows.map((r) => r.number).filter((n) => !played.has(n));
+  return { played: played.size, all: grid.rows.length, hidden, text: fmtRanges(hidden) };
+}
+export const playedOnly = () => st.setting('show_played_only', true) !== false;
+export const setPlayedOnly = (on) => st.setSetting('show_played_only', !!on);
+// ปุ่มเลือก "เฉพาะหลุมที่จด / ทุกหลุม" (ใช้ในหน้าแชร์รูปและสกอร์การ์ด) · act = ชื่อ action ที่รับ data-v="1"/"0"
+export function playedToggleHtml(info, { title = 'หลุมที่แสดง', act = 'playedOnly' } = {}) {
+  if (!info) return '';
+  const on = playedOnly();
+  return `<div class="card played-toggle">
+      <b>${esc(title)}</b>
+      <div class="chips">
+        <button type="button" class="chip${on ? ' on' : ''}" data-act="${act}" data-v="1" aria-pressed="${on}">เฉพาะหลุมที่จด (${info.played})</button>
+        <button type="button" class="chip${on ? '' : ' on'}" data-act="${act}" data-v="0" aria-pressed="${!on}">ทุกหลุม (${info.all})</button>
+      </div>
+      <p class="note">${on ? `ซ่อนหลุม ${esc(info.text)} ที่ยังไม่มีใครจดสกอร์ (ข้อมูลไม่ได้ถูกลบ กลับมากรอกได้)` : `หลุม ${esc(info.text)} ยังไม่มีใครจดสกอร์`}</p>
+    </div>`;
+}
 
 // เปลี่ยนชื่อของฉัน: ตั้งค่า + ทุกรอบก๊วนที่ยังใช้ชื่อเดิม (หรือ "ฉัน") · รอบที่ตั้งชื่ออื่นไว้เฉพาะรอบไม่แตะ ยกเว้น alsoRound
 export async function renameMe(name, alsoRound = null) {
@@ -501,10 +533,13 @@ export function parsView([roundId], ctx) {
 // ---------- ข้อมูลสำหรับรูปสกอร์การ์ด ----------
 
 // show = รหัสผู้เล่นที่จะแสดงในรูป (null = ทุกคน) · ซ่อนใครแล้ว เกมที่มีคนนั้นอยู่ไม่แสดง · ไฮไลต์รายช็อตเป็นของฉัน แสดงเมื่อรูปมีแค่ฉัน
-export function scorecardData(round, { show = null } = {}) {
-  const full = gridOf(round);
-  const keep = Array.isArray(show) ? full.players.filter((p) => show.includes(p.id)) : full.players;
-  const hidden = new Set(full.players.filter((p) => !keep.includes(p)).map((p) => p.id));
+// playedOnly = ตัดหลุมที่คนที่แสดงยังไม่มีใครจดสกอร์ออก (เช่น จอง 18 หลุมแต่ตีได้ 9)
+export function scorecardData(round, { show = null, playedOnly = false } = {}) {
+  const all = gridOf(round);
+  const keepIds = (Array.isArray(show) ? all.players.filter((p) => show.includes(p.id)) : all.players).map((p) => p.id);
+  const full = playedOnly ? trimGrid(round, all, keepIds) : all;
+  const keep = full.players.filter((p) => keepIds.includes(p.id));
+  const hidden = new Set(full.players.filter((p) => !keepIds.includes(p.id)).map((p) => p.id));
   const grid = hidden.size && keep.length ? { ...full, players: keep } : full;
   const nm = (id) => full.players.find((p) => p.id === id)?.name ?? '?';
   const tone = (n) => (n > 0 ? 'pos' : n < 0 ? 'neg' : 'zero');

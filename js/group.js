@@ -166,6 +166,11 @@ export function scoreGrid(round, holes, shotsOf = () => [], penaltiesOf = () => 
 }
 
 // หลุมที่ยังไม่นับในสกอร์รวมของผู้เล่น: pending = จดแล้วแต่ยังไม่จบหลุม (ตัวเลขจาง) · missing = ยังไม่มีสกอร์
+// หลุมที่มีสกอร์ของใครสักคนใน ids (นับหลุมที่จดไว้แต่ยังไม่กดจบด้วย) · ใช้ซ่อนหลุมที่ไม่ได้เล่น เช่น จอง 18 หลุมแต่ตีได้ 9
+export function playedHoleNums(grid, ids = grid.players.map((p) => p.id)) {
+  return grid.rows.filter((r) => ids.some((id) => r.cells[id])).map((r) => r.number);
+}
+
 export function openHoles(grid, pid) {
   const pending = [], missing = [];
   for (const r of grid.rows) {
