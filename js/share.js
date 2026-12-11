@@ -1,4 +1,4 @@
-// สร้างรูปสกอร์การ์ด แบบแนวนอน 16:9 หรือแนวตั้ง (ใส่รูปก๊วนได้) แล้วแชร์ผ่านเมนูแชร์ของมือถือ หรือบันทึกเป็นไฟล์
+// สร้างรูปสกอร์การ์ด แบบแนวนอน 16:9 หรือแนวตั้งสัดส่วนจอมือถือ (ใส่รูปก๊วนได้) แล้วแชร์ผ่านเมนูแชร์ของมือถือ หรือบันทึกเป็นไฟล์
 import { SCORE_KINDS, fmtOver, openNote, standings, halfLabels } from './group.js';
 
 export const LAYOUTS = [
@@ -149,7 +149,7 @@ function headline(grid) {
   return t.par ? { label: `${grid.rows.length} หลุม`, big: t.par, small: 'พาร์' } : null;
 }
 
-function headerBand(p, W, h, { round, grid }, { compact = false } = {}) {
+function headerBand(p, W, h, { round, grid }, { compact = false, headline: showHl = !compact } = {}) {
   const { g } = p;
   const grad = g.createLinearGradient(0, 0, W, h);
   grad.addColorStop(0, C.deep);
@@ -167,7 +167,7 @@ function headerBand(p, W, h, { round, grid }, { compact = false } = {}) {
   flag(g, lx, ly, lr);
 
   let reserve = 0;
-  const hl = !compact && headline(grid);
+  const hl = showHl && headline(grid);
   if (hl) {
     const bigW = p.width(hl.big, 46, 700);
     const smallW = hl.small ? p.width(hl.small, 17, 600) + 10 : 0;
@@ -373,18 +373,19 @@ function drawPhoto(p, img, x0, y0, w, h, r = 16, crop = {}) {
 }
 
 // ไฮไลต์รอบของผู้เล่นคนเดียว
-function highlightTiles(grid, stats) {
+// halves/kinds = false: ไม่ใส่ OUT/IN และพาร์หรือดีกว่า/ดับเบิ้ลขึ้นไป (รูปแนวตั้งมีในตารางและสรุปสกอร์แล้ว)
+function highlightTiles(grid, stats, { halves = true, kinds = true } = {}) {
   const id = grid.players[0].id;
   const b = (part) => part.byPlayer[id];
   const tiles = [];
-  if (b(grid.front).count && b(grid.back).count) {
+  if (halves && b(grid.front).count && b(grid.back).count) {
     const [l1, l2] = (grid.half ?? 9) === 9 ? ['9 แรก', '9 หลัง'] : halfLabels(grid.half);
     tiles.push({ label: `OUT (${l1})`, value: b(grid.front).strokes, sub: fmtOver(b(grid.front).over) });
     tiles.push({ label: `IN (${l2})`, value: b(grid.back).strokes, sub: fmtOver(b(grid.back).over) });
   }
   const c = grid.counts[id];
   const parOrBetter = c.par + c.birdie + c.eagle + c.albatross + c.hio;
-  if (parOrBetter || c.double || c.mess) {
+  if (kinds && (parOrBetter || c.double || c.mess)) {
     tiles.push({ label: 'พาร์หรือดีกว่า', value: parOrBetter, sub: 'หลุม', color: parOrBetter ? C.blue : C.ink });
     tiles.push({ label: 'ดับเบิ้ลขึ้นไป', value: c.double + c.mess, sub: 'หลุม' });
   }
@@ -610,119 +611,231 @@ function drawLandscape({ round, grid, games = [], stats = null }, { photo = null
   return canvas;
 }
 
-// ---------- แนวตั้ง: หลุมเป็นแถว ผู้เล่นเป็นคอลัมน์ ----------
+// ---------- แนวตั้ง: สัดส่วนจอมือถือ ----------
+// เดิมเป็นแถบยาวแคบ (ก๊วน 1–2 คนได้รูปราว 1:3 เปิดในมือถือแล้วตัวเล็ก) ตอนนี้จัดให้ได้ 9:16 ใกล้เคียงที่สุด
+// · ก๊วน 1–2 คนที่มีทั้งครึ่งแรกและครึ่งหลัง: ตาราง 2 ครึ่งวางคู่กัน + แถบยอดรวมเต็มความกว้าง
+// · 3 คนขึ้นไป หรือรอบที่แบ่งครึ่งไม่ได้: ตารางเดียว หลุมเป็นแถว ผู้เล่นเป็นคอลัมน์
+// พื้นที่ที่เหลือจาก 9:16 ขยายแถวตาราง (ตัวเลขใหญ่ขึ้น) แล้วรูปก๊วน แล้วแผงสรุป
+// เนื้อหาเกินจอมือถือ (19.5:9): ตัดไฮไลต์ก่อน แล้วสรุปสกอร์ของคนเดียว (ตารางมีเครื่องหมายอยู่แล้ว) แล้วย่อแถว
+// ยังเกินอีก (ก๊วนใหญ่ + หลายเกม) รูปยาวขึ้นตามเนื้อหา
+export const PORTRAIT = { fit: 16 / 9, max: 19.5 / 9 };
+const P_ROW = 38, P_ROW_MIN = 32, P_GAP = 16, P_HEADER = 120, P_FOOT = 40, P_PAD = 20, P_TGAP = 12;
 
-function drawPortrait({ round, grid, games = [] }, { photo = null, crop = {} } = {}) {
+// ความสูงแผงช่องตัวเลข: ช่องที่มีบรรทัดล่าง (เช่น "GIR") ต้องสูงกว่า ไม่งั้นตัวเลขทับหัวข้อ
+const tilesH = (count, cols, tileH) => {
+  const rows = Math.ceil(count / Math.min(cols, count));
+  return 52 + 18 + rows * tileH + (rows - 1) * 10;
+};
+
+// วางผังรูปแนวตั้ง (ไม่ต้องใช้ canvas ทดสอบได้) · gamesH = ความสูงแผงเกม หรือฟังก์ชันรับความกว้าง
+export function portraitPlan(grid, { stats = null, gamesH = 0, photo = false } = {}) {
   const ps = grid.players;
+  const n = ps.length;
+  const solo = n === 1;
   const half = grid.half ?? 9;
+  const front = grid.rows.filter((r) => r.number <= half);
+  const back = grid.rows.filter((r) => r.number > half && r.number <= half * 2);
+  const split = n <= 2 && front.length > 0 && back.length > 0 && front.length + back.length === grid.rows.length;
   const hasHc = grid.rows.some((r) => Number.isInteger(r.hc));
-  const PAD = 16;
-  const colW = [54, 46, ...(hasHc ? [42] : [])];
-  const fixed = colW.reduce((a, b) => a + b, 0);
-  let pw = Math.max(92, Math.min(136, Math.floor(560 / Math.max(ps.length, 1))));
-  if (fixed + pw * ps.length + PAD * 2 < 380) pw = Math.floor((380 - PAD * 2 - fixed) / ps.length);
-  const TW = fixed + pw * ps.length;
-  const W = TW + PAD * 2;
-  const rowH = 36;
 
-  const lines = [{ type: 'head' }];
-  for (const r of grid.rows) {
-    lines.push({ type: 'hole', r });
-    if (r.number === half && grid.rows.some((x) => x.number > half)) lines.push({ type: 'sub', label: halfLabels(half)[0], part: grid.front });
+  // คอลัมน์ยืดตามน้ำหนัก หลุม : พาร์ : HC : ผู้เล่น · ช่องผู้เล่นแคบสุด 64 (2 ตาราง) / 80 (ตารางเดียว)
+  const PW = 1.7;
+  const wt = [1, 1, ...(hasHc ? [0.85] : []), ...ps.map(() => PW)];
+  const wtSum = wt.reduce((a, b) => a + b, 0);
+  const tables = split ? 2 : 1;
+  const W = Math.max(540, Math.ceil(((split ? 64 : 80) * wtSum / PW) * tables + P_TGAP * (tables - 1) + P_PAD * 2));
+  const CW = W - P_PAD * 2;
+  const TW = split ? (CW - P_TGAP) / 2 : CW;
+  const colW = wt.map((w) => TW * w / wtSum);
+
+  const sub = (label, part) => ({ type: 'sub', label, part });
+  const [l1, l2] = halfLabels(half);
+  const tablesLines = [];
+  if (split) {
+    const len = Math.max(front.length, back.length);
+    const rowsOf = (rs) => [...rs.map((r) => ({ type: 'hole', r })), ...Array.from({ length: len - rs.length }, () => ({ type: 'hole', r: null }))];
+    tablesLines.push([{ type: 'head' }, ...rowsOf(front), sub(l1, grid.front)], [{ type: 'head' }, ...rowsOf(back), sub(l2, grid.back)]);
+  } else {
+    const lines = [{ type: 'head' }];
+    const after = grid.rows.some((x) => x.number > half);
+    for (const r of grid.rows) {
+      lines.push({ type: 'hole', r });
+      if (r.number === half && after) lines.push(sub(l1, grid.front));
+    }
+    if (after && grid.rows.some((x) => x.number <= half)) lines.push(sub(l2, grid.back));
+    lines.push({ type: 'total', label: 'รวม', part: grid.total });
+    tablesLines.push(lines);
   }
-  if (grid.rows.some((x) => x.number > half) && grid.rows.some((x) => x.number <= half)) lines.push({ type: 'sub', label: halfLabels(half)[1], part: grid.back });
-  lines.push({ type: 'total', label: 'รวม', part: grid.total });
+  const nLines = tablesLines[0].length;
+  const units = split ? nLines + 1.5 : nLines;
+  const barH = (rh) => Math.round(rh * 1.5);
+  const tableH = (rh) => (split ? nLines * rh + 10 + barH(rh) : nLines * rh);
 
-  const m = measurer();
+  // แผงใต้ตาราง: ความสูงต่ำสุด–สูงสุด
   const kinds = kindsIn(grid);
-  const countsH = kinds.length ? 50 + 34 + kinds.length * 34 + 8 : 0;
-  const gl = games.length ? layoutGames(m, games, TW) : null;
-  const HEADER_H = 96;
-  const tableY = HEADER_H + 16;
-  const tableH = lines.length * rowH;
-  let y2 = tableY + tableH + 16;
-  const countsY = y2;
-  if (countsH) y2 += countsH + 16;
-  const gamesY = y2;
-  if (gl) y2 += gl.h + 16;
-  const photoY = y2;
-  const photoH = photo ? Math.round(TW * 0.75) : 0;
-  if (photo) y2 += photoH + 16;
-  const footY = y2 + 8;
-  const H = footY + 20;
+  const statTiles = solo && stats ? highlightTiles(grid, stats, { halves: false, kinds: false }) : [];
+  const gh = typeof gamesH === 'function' ? gamesH(CW) : gamesH;
+  let panels = [];
+  if (kinds.length) {
+    panels.push(solo ? { key: 'counts', min: tilesH(kinds.length, 4, 70), max: tilesH(kinds.length, 4, 70) + 60 }
+      : { key: 'counts', min: 108 + n * 32 + 8, max: 108 + n * 52 + 12 });
+  }
+  if (statTiles.length) panels.push({ key: 'stats', min: tilesH(statTiles.length, 4, 84), max: tilesH(statTiles.length, 4, 84) + 40, tiles: statTiles });
+  if (gh) panels.push({ key: 'games', min: gh, max: gh });
+  if (photo) panels.push({ key: 'photo', min: Math.round(CW * 0.6), max: CW });
+
+  const natural = (rh) => P_HEADER + 18 + tableH(rh) + panels.reduce((a, x) => a + P_GAP + x.min, 0) + P_GAP + P_FOOT;
+  const hFit = Math.round(W * PORTRAIT.fit), hMax = Math.round(W * PORTRAIT.max);
+  if (natural(P_ROW) > hMax) panels = panels.filter((x) => x.key !== 'stats');
+  if (solo && natural(P_ROW_MIN) > hMax) panels = panels.filter((x) => x.key !== 'counts');
+  let rowH = P_ROW;
+  if (natural(rowH) > hMax) rowH = Math.max(P_ROW_MIN, Math.floor(P_ROW - (natural(P_ROW) - hMax) / units));
+  let spare = hFit - natural(rowH);
+  if (spare > 0) rowH = Math.min(split ? 56 : 50, Math.floor(rowH + spare / units));
+  spare = hFit - natural(rowH);
+  // ที่เหลือให้รูปก๊วนก่อน แล้วแบ่งแผงอื่นเท่า ๆ กัน
+  const hs = panels.map((x) => x.min);
+  const give = (i, want) => { const add = Math.max(0, Math.min(want, panels[i].max - hs[i])); hs[i] += add; spare -= add; };
+  panels.forEach((x, i) => { if (x.key === 'photo' && spare > 0) give(i, spare); });
+  for (let pass = 0; pass < 3 && spare >= 1; pass++) {
+    const open = panels.map((_, i) => i).filter((i) => hs[i] < panels[i].max);
+    if (!open.length) break;
+    const each = spare / open.length;
+    open.forEach((i) => give(i, each));
+  }
+  const H = Math.max(hFit, Math.ceil(natural(rowH) + hs.reduce((a, h, i) => a + h - panels[i].min, 0)));
+  return {
+    split, solo, hasHc, W, H, CW, TW, colW, pStart: hasHc ? 3 : 2, rowH, barH: barH(rowH), tablesLines, kinds,
+    panels: panels.map((x, i) => ({ ...x, h: hs[i] })),
+  };
+}
+
+function drawPortrait({ round, grid, games = [], stats = null }, { photo = null, crop = {} } = {}) {
+  const m = measurer();
+  const plan = portraitPlan(grid, { stats, photo: !!photo, gamesH: games.length ? (w) => layoutGames(m, games, w).h : 0 });
+  const { W, H, CW, TW, colW, pStart, rowH, split, solo, hasHc, tablesLines } = plan;
+  const ps = grid.players;
+  const n = ps.length;
+  const k = Math.max(0.86, Math.min(1.32, rowH / P_ROW));
+  const f = (size) => Math.round(size * k);
+  const pw = colW[pStart];
+  const markR = Math.min(rowH * 0.36, pw * 0.36);
+  const stackTotals = pw < 96;   // ช่องแคบ: ยอดรวมกับ +/− ซ้อนกันแทนวางข้างกัน
 
   const { canvas, p } = newCanvas(W, H);
   const { g } = p;
+  let photoRect = null;
   p.fill(0, 0, W, H, C.page);
-  headerBand(p, W, HEADER_H, { round, grid }, { compact: true });
+  headerBand(p, W, P_HEADER, { round, grid }, { headline: false });
 
-  const cols = [...colW, ...ps.map(() => pw)];
-  const colX = [PAD];
-  for (let i = 1; i < cols.length; i++) colX[i] = colX[i - 1] + cols[i - 1];
-  const cx = (i) => colX[i] + cols[i] / 2;
-  const pStart = colW.length;
+  const drawTable = (lines, x0, y0) => {
+    const colX = [x0];
+    for (let i = 1; i < colW.length; i++) colX[i] = colX[i - 1] + colW[i - 1];
+    const cx = (i) => colX[i] + colW[i] / 2;
+    const th = lines.length * rowH;
+    g.save();
+    p.box(x0, y0, TW, th, 14, C.bg);
+    g.clip();
+    let y = y0;
+    lines.forEach((l, i) => {
+      const my = y + rowH / 2 + 1;
+      if (l.type === 'head') {
+        p.fill(x0, y, TW, rowH, C.head);
+        p.text('หลุม', cx(0), my, { size: f(13), weight: 700, color: '#ffffff', maxW: colW[0] - 4 });
+        p.text('พาร์', cx(1), my, { size: f(13), weight: 700, color: '#ffffff', maxW: colW[1] - 4 });
+        if (hasHc) p.text('HC', cx(2), my, { size: f(13), weight: 700, color: '#ffffff', maxW: colW[2] - 4 });
+        ps.forEach((pl, j) => p.text(pl.name, cx(pStart + j), my, { size: f(15), weight: 700, color: '#ffffff', maxW: pw - 10 }));
+      } else if (l.type === 'hole') {
+        p.fill(x0, y, TW, rowH, i % 2 ? C.bg : C.alt);
+        p.fill(colX[1], y, colW[1], rowH, C.brandSoft);
+        const r = l.r;
+        if (r) {
+          p.text(r.number, cx(0), my, { size: f(16), weight: 700 });
+          p.text(r.par ?? '–', cx(1), my, { size: f(16), weight: 700, color: C.brand });
+          if (hasHc) p.text(r.hc ?? '', cx(2), my, { size: f(13), color: C.muted });
+          ps.forEach((pl, j) => scoreCell(p, r.cells[pl.id], cx(pStart + j), y + rowH / 2, markR, f(17)));
+        }
+        p.line(x0, y + rowH, x0 + TW, y + rowH);
+      } else {
+        const dark = l.type === 'total';
+        const ink = dark ? '#ffffff' : C.ink, ovInk = dark ? '#9fe0b8' : C.brand;
+        p.fill(x0, y, TW, rowH, dark ? C.deep : C.sumBg);
+        p.text(l.label, cx(0), my, { size: f(13), weight: 700, color: ink, maxW: colW[0] - 4 });
+        p.text(l.part.par || '', cx(1), my, { size: f(15), weight: 700, color: dark ? '#ffffff' : C.brand });
+        ps.forEach((pl, j) => {
+          const b = l.part.byPlayer[pl.id];
+          const x = cx(pStart + j);
+          const t = totalText(grid, b, pl.id, l.part);
+          const ov = b.over != null ? fmtOver(b.over) : '';
+          if (stackTotals && ov) {
+            p.text(t, x, my - rowH * 0.15, { size: f(dark ? 17 : 15), weight: 700, color: ink });
+            p.text(ov, x, my + rowH * 0.26, { size: f(11), weight: 700, color: ovInk });
+          } else {
+            p.text(t, ov ? x - pw * 0.13 : x, my, { size: f(dark ? 18 : 16), weight: 700, color: ink });
+            if (ov) p.text(ov, x + pw * 0.22, my, { size: f(13), weight: 700, color: ovInk });
+          }
+        });
+        p.line(x0, y + rowH, x0 + TW, y + rowH, C.line);
+      }
+      y += rowH;
+    });
+    for (let i = 1; i < colW.length; i++) p.line(colX[i], y0 + rowH, colX[i], y0 + th, i >= pStart ? C.line : C.grid);
+    g.restore();
+    p.box(x0, y0, TW, th, 14, null, C.line);
+  };
 
-  g.save();
-  p.box(PAD, tableY, TW, tableH, 14, C.bg);
-  g.clip();
-  let y = tableY;
-  lines.forEach((l, i) => {
-    const my = y + rowH / 2 + 1;
-    if (l.type === 'head') {
-      p.fill(PAD, y, TW, rowH, C.head);
-      p.text('หลุม', cx(0), my, { size: 13, weight: 700, color: '#ffffff' });
-      p.text('พาร์', cx(1), my, { size: 13, weight: 700, color: '#ffffff' });
-      if (hasHc) p.text('HC', cx(2), my, { size: 13, weight: 700, color: '#ffffff' });
-      ps.forEach((pl, k) => p.text(pl.name, cx(pStart + k), my, { size: 15, weight: 700, color: '#ffffff', maxW: pw - 12 }));
-    } else if (l.type === 'hole') {
-      const r = l.r;
-      p.fill(PAD, y, TW, rowH, i % 2 ? C.bg : C.alt);
-      p.fill(colX[1], y, cols[1], rowH, C.brandSoft);
-      p.text(r.number, cx(0), my, { size: 15, weight: 700 });
-      p.text(r.par ?? '–', cx(1), my, { size: 15, weight: 700, color: C.brand });
-      if (hasHc) p.text(r.hc ?? '', cx(2), my, { size: 13, color: C.muted });
-      ps.forEach((pl, k) => scoreCell(p, r.cells[pl.id], cx(pStart + k), y + rowH / 2, 14, 16));
-      p.line(PAD, y + rowH, PAD + TW, y + rowH);
-    } else {
-      const dark = l.type === 'total';
-      p.fill(PAD, y, TW, rowH, dark ? C.deep : C.sumBg);
-      p.text(l.label, colX[0] + 10, my, { size: 14, weight: 700, color: dark ? '#ffffff' : C.ink, align: 'left' });
-      p.text(l.part.par || '', cx(1), my, { size: 15, weight: 700, color: dark ? '#ffffff' : C.brand });
-      ps.forEach((pl, k) => {
-        const b = l.part.byPlayer[pl.id];
-        const x = cx(pStart + k);
-        p.text(totalText(grid, b, pl.id, l.part), x - 12, my, { size: dark ? 18 : 16, weight: 700, color: dark ? '#ffffff' : C.ink });
-        if (b.over != null) p.text(fmtOver(b.over), x + 20, my, { size: 13, weight: 700, color: dark ? '#9fe0b8' : C.brand });
-      });
-      p.line(PAD, y + rowH, PAD + TW, y + rowH, C.line);
-    }
-    y += rowH;
-  });
-  for (let i = 1; i < cols.length; i++) p.line(colX[i], tableY + rowH, colX[i], tableY + tableH, i >= pStart ? C.line : C.grid);
-  g.restore();
-  p.box(PAD, tableY, TW, tableH, 14, null, C.line);
+  // แถบยอดรวมใต้ตาราง 2 ครึ่ง: ชื่อ (ก๊วน 2 คน) + สกอร์รวม + เกิน/ต่ำกว่าพาร์
+  const drawTotalBar = (x0, y0, w, h) => {
+    p.box(x0, y0, w, h, 14, C.deep);
+    const my = y0 + h / 2 + 1;
+    const info = [`${grid.rows.length} หลุม`, grid.total.par ? `พาร์ ${grid.total.par}` : ''].filter(Boolean).join(' · ');
+    p.text('รวม', x0 + 18, my - h * 0.14, { size: f(19), weight: 700, color: '#ffffff', align: 'left' });
+    p.text(info, x0 + 18, my + h * 0.22, { size: f(12), color: 'rgba(255,255,255,0.75)', align: 'left', maxW: 140 });
+    const areaX = x0 + 160, slot = (w - 160 - 12) / n;
+    ps.forEach((pl, j) => {
+      const sx = areaX + slot * j + slot / 2;
+      const b = grid.total.byPlayer[pl.id];
+      const t = String(totalText(grid, b, pl.id, grid.total));
+      const ov = b.over != null ? fmtOver(b.over) : '';
+      const ty = n > 1 ? my + h * 0.12 : my;
+      if (n > 1) p.text(pl.name, sx, my - h * 0.25, { size: f(12), weight: 600, color: 'rgba(255,255,255,0.75)', maxW: slot - 12 });
+      const big = f(n > 1 ? 24 : 30), small = f(n > 1 ? 14 : 17);
+      const tw = p.width(t, big, 700), ow = ov ? p.width(ov, small, 700) + 8 : 0;
+      const left = sx - (tw + ow) / 2;
+      p.text(t, left, ty, { size: big, weight: 700, color: '#ffffff', align: 'left' });
+      if (ov) p.text(ov, left + tw + 8, ty + big * 0.08, { size: small, weight: 700, color: '#9fe0b8', align: 'left' });
+    });
+  };
 
-  if (kinds.length) {
-    p.box(PAD, countsY, TW, countsH, 14, C.bg, C.line);
-    p.text('สรุปสกอร์', PAD + 16, countsY + 26, { size: 16, weight: 700, color: C.brand, align: 'left' });
-    let ry = countsY + 50;
-    ps.forEach((pl, k) => p.text(shortName(pl.name), cx(pStart + k), ry + 17, { size: 13, weight: 700, color: C.muted, maxW: pw - 10 }));
-    ry += 34;
-    for (const k of kinds) {
-      p.line(PAD + 10, ry, PAD + TW - 10, ry);
-      kindIcon(p, k, PAD + 28, ry + 17);
-      p.text(k.th, PAD + 48, ry + 18, { size: 14, weight: 600, align: 'left', maxW: colX[pStart] - PAD - 52 });
-      ps.forEach((pl, j) => {
-        const n = grid.counts[pl.id][k.v];
-        p.text(n || '·', cx(pStart + j), ry + 18, { size: 16, weight: n ? 700 : 400, color: n ? C.ink : C.faint });
-      });
-      ry += 34;
-    }
+  let y = P_HEADER + 18;
+  if (split) {
+    drawTable(tablesLines[0], P_PAD, y);
+    drawTable(tablesLines[1], P_PAD + TW + P_TGAP, y);
+    y += tablesLines[0].length * rowH + 10;
+    drawTotalBar(P_PAD, y, CW, plan.barH);
+    y += plan.barH;
+  } else {
+    drawTable(tablesLines[0], P_PAD, y);
+    y += tablesLines[0].length * rowH;
   }
-  if (gl) drawGames(p, gl, PAD, gamesY, TW);
-  if (photo) drawPhoto(p, photo, PAD, photoY, TW, photoH, 14, crop);
-  footer(p, W, footY, PAD, openNote(grid));
-  canvas.photoRect = photo ? { x: PAD, y: photoY, w: TW, h: photoH, W, H } : null;
+  for (const pn of plan.panels) {
+    y += P_GAP;
+    switch (pn.key) {
+      case 'counts':
+        if (solo) drawTiles(p, 'สรุปสกอร์', countTiles(grid, plan.kinds), P_PAD, y, CW, pn.h, 4);
+        else drawCounts(p, grid, plan.kinds, P_PAD, y, CW, pn.h);
+        break;
+      case 'stats': drawTiles(p, 'ไฮไลต์รอบนี้', pn.tiles, P_PAD, y, CW, pn.h, 4); break;
+      case 'games': drawGames(p, layoutGames(p, games, CW), P_PAD, y, CW, pn.h); break;
+      case 'photo':
+        drawPhoto(p, photo, P_PAD, y, CW, pn.h, 14, crop);
+        photoRect = { x: P_PAD, y, w: CW, h: pn.h };
+        break;
+    }
+    y += pn.h;
+  }
+  footer(p, W, H - 22, P_PAD, openNote(grid));
+  canvas.photoRect = photoRect && { ...photoRect, W, H };
   return canvas;
 }
 
